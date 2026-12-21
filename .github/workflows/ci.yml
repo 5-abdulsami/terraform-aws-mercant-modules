@@ -1,0 +1,39 @@
+# Modules pipeline: fmt -> validate -> TFLint -> terraform test (mock providers) -> terraform-docs
+# check. Releases: push a tag `<module>-vX.Y.Z` (create it deliberately after review).
+name: modules-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  modules:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [network, ecs-service, rds-postgres, static-site]
+    defaults:
+      run:
+        working-directory: modules/${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - uses: terraform-linters/setup-tflint@v5
+      - run: tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl" && tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
+      - run: terraform test
+      - name: terraform-docs up to date
+        uses: terraform-docs/gh-actions@v1.4.1
+        with:
+          working-dir: modules/${{ matrix.module }}
+          config-file: ${{ github.workspace }}/.terraform-docs.yml
+          fail-on-diff: true
